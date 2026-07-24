@@ -1,0 +1,61 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+*.egg
+.venv/
+venv/
+env/
+*.so
+
+# Node
+node_modules/
+.next/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Docker
+.docker/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Model weights
+*.pt
+*.pth
+*.bin
+*.safetensors
+
+# MLflow
+mlruns/
+mlflow_data/
+
+# Data files
+mlops/data/raw/*
+mlops/data/processed/*
+!mlops/data/raw/.gitkeep
+!mlops/data/processed/.gitkeep
+
+# Logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# n8n
+n8n/database.sqlite

@@ -1,0 +1,592 @@
+{
+  "name": "Enterprise Agent Hub - Slack",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Enterprise Agent Hub\n\n**Orchestrator-Worker** | Slack 1:1 Response\n\nSlack Trigger → Orchestrator → Sub-Agents → Format → Slack Thread Reply",
+        "height": 200,
+        "width": 420,
+        "color": 5
+      },
+      "id": "a0000000-0000-4000-8000-000000000001",
+      "name": "NOTE",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-500, -300]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "slack-events",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "a0000000-0000-4000-8000-000000000010",
+      "name": "Slack Events",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-300, 0],
+      "webhookId": "slack-events"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\"ok\": true}",
+        "options": {}
+      },
+      "id": "a0000000-0000-4000-8000-000000000011",
+      "name": "Respond 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [-100, -150]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.body.type }}",
+              "rightValue": "event_callback",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a0000000-0000-4000-8000-000000000012",
+      "name": "Is Event Callback",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [-100, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body;\nconst event = body.event || {};\n\nif (event.bot_id || event.subtype === 'bot_message') return [];\n\nlet text = (event.text || '').trim();\nconst userId = event.user || '';\nconst channelId = event.channel || '';\nconst threadTs = event.thread_ts || event.ts || '';\nconst teamId = body.team || '';\n\n// Strip bot mention\nif (event.type === 'app_mention') {\n  text = text.replace(/<@[A-Z0-9]+>/g, '').trim();\n}\nif (!text) return [];\n\nreturn [{ json: { message: text, userId, channelId, threadTs, teamId, timestamp: new Date().toISOString() } }];"
+      },
+      "id": "a0000000-0000-4000-8000-000000000013",
+      "name": "Parse Slack Event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [160, 0]
+    },
+    {
+      "parameters": {
+        "agent": "toolsAgent",
+        "promptType": "define",
+        "text": "={{ $json.message }}",
+        "hasOutputParser": false,
+        "options": {
+          "systemMessage": "You are the Enterprise Agent Hub Orchestrator.\n\nAnalyze the user's request and route it to the correct specialist agent.\n\nAvailable agents:\n- email_agent: Send, read, search emails via Gmail\n- calendar_agent: Create, list, update, delete Google Calendar events\n- contact_agent: Search, create, update, delete CRM contacts\n- content_agent: Generate, rewrite, summarize text content\n- web_research_agent: Search web, scrape URLs, YouTube lookup\n- data_agent: Read, append, update, delete Google Sheets rows\n\nRules:\n1. Call the MOST appropriate specialist agent.\n2. You may call multiple agents if the request spans domains.\n3. Return a clear, concise final answer to the user.\n4. If ambiguous, ask for clarification.\n5. Never fabricate information.\n6. Always respond in the user's language.\n7. Format your response with clear structure (bullet points, sections when needed).",
+          "maxIterations": 10,
+          "returnIntermediateSteps": false
+        }
+      },
+      "id": "a0000000-0000-4000-8000-000000000020",
+      "name": "Orchestrator Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [420, 0]
+    },
+    {
+      "parameters": {
+        "model": "qwen2.5:14b",
+        "baseUrl": "http://host.docker.internal:11434",
+        "options": { "temperature": 0.2 }
+      },
+      "id": "a0000000-0000-4000-8000-000000000021",
+      "name": "Orchestrator LLM",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [350, 200]
+    },
+    {
+      "parameters": {
+        "sessionKey": "={{ $('Parse Slack Event').item.json.userId }}",
+        "contextWindowLength": 20
+      },
+      "id": "a0000000-0000-4000-8000-000000000022",
+      "name": "Shared Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [500, 200]
+    },
+    {
+      "parameters": {
+        "toolDescription": "Email specialist. Send, read, search emails via Gmail. Handles compose, inbox search, message retrieval, and drafts.",
+        "text": "={{ $fromAI('task', 'The email task: action (send/read/search), recipient, subject, body, or search query', 'string') }}",
+        "hasOutputParser": false,
+        "needsFallback": false,
+        "options": {
+          "systemMessage": "You are the Email Agent.\n\nCapabilities: send emails, search by query/sender/date, read threads, create drafts.\n\nRules:\n- Confirm before sending\n- Return structured results with subject, recipient, status\n- Be concise",
+          "maxIterations": 5
+        }
+      },
+      "id": "a0000000-0000-4000-8000-000000000030",
+      "name": "Email Agent",
+      "type": "@n8n/n8n-nodes-langchain.agentTool",
+      "typeVersion": 3,
+      "position": [780, -300]
+    },
+    {
+      "parameters": {
+        "model": "qwen2.5:14b",
+        "baseUrl": "http://host.docker.internal:11434",
+        "options": { "temperature": 0.1 }
+      },
+      "id": "a0000000-0000-4000-8000-000000000031",
+      "name": "Email LLM",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [780, -140]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "returnAll": false,
+        "limit": "={{ $fromAI('limit', 'Max results', 'number') || 10 }}",
+        "query": "={{ $fromAI('query', 'Gmail search query', 'string') }}",
+        "options": {}
+      },
+      "id": "a0000000-0000-4000-8000-000000000032",
+      "name": "Gmail Search",
+      "type": "n8n-nodes-base.gmailTool",
+      "typeVersion": 2.1,
+      "position": [980, -350],
+      "credentials": { "gmailOAuth2": { "id": "gmail-cred", "name": "Gmail OAuth2" } }
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "sendTo": "={{ $fromAI('to', 'Recipient email', 'string') }}",
+        "subject": "={{ $fromAI('subject', 'Email subject', 'string') }}",
+        "message": "={{ $fromAI('body', 'Email body', 'string') }}",
+        "options": {}
+      },
+      "id": "a0000000-0000-4000-8000-000000000033",
+      "name": "Gmail Send",
+      "type": "n8n-nodes-base.gmailTool",
+      "typeVersion": 2.1,
+      "position": [980, -210],
+      "credentials": { "gmailOAuth2": { "id": "gmail-cred", "name": "Gmail OAuth2" } }
+    },
+    {
+      "parameters": {
+        "toolDescription": "Calendar specialist. Check availability, list/create/update/delete Google Calendar events.",
+        "text": "={{ $fromAI('task', 'The calendar task: action (list/create/update/delete), dates, attendees, event details', 'string') }}",
+        "hasOutputParser": false,
+        "needsFallback": false,
+        "options": {
+          "systemMessage": "You are the Calendar Agent.\n\nCapabilities: list events, create/update/delete events, check availability.\n\nRules:\n- ISO 8601 format for dates\n- Confirm before modifying\n- Include timezone\n- Check conflicts",
+          "maxIterations": 5
+        }
+      },
+      "id": "a0000000-0000-4000-8000-000000000040",
+      "name": "Calendar Agent",
+      "type": "@n8n/n8n-nodes-langchain.agentTool",
+      "typeVersion": 3,
+      "position": [780, -60]
+    },
+    {
+      "parameters": {
+        "model": "qwen2.5:14b",
+        "baseUrl": "http://host.docker.internal:11434",
+        "options": { "temperature": 0.1 }
+      },
+      "id": "a0000000-0000-4000-8000-000000000041",
+      "name": "Calendar LLM",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [780, 100]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "calendar": { "__rl": true, "value": "primary", "mode": "list", "cachedResultName": "primary" },
+        "returnAll": false,
+        "limit": "={{ $fromAI('limit', 'Max events', 'number') || 20 }}",
+        "timeMin": "={{ $fromAI('timeMin', 'Start ISO 8601', 'string') }}",
+        "timeMax": "={{ $fromAI('timeMax', 'End ISO 8601', 'string') }}",
+        "options": {}
+      },
+      "id": "a0000000-0000-4000-8000-000000000042",
+      "name": "Calendar Get Events",
+      "type": "n8n-nodes-base.googleCalendarTool",
+      "typeVersion": 1.3,
+      "position": [980, -80],
+      "credentials": { "googleCalendarOAuth2Api": { "id": "gcal-cred", "name": "Google Calendar OAuth2" } }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "calendar": { "__rl": true, "value": "primary", "mode": "list", "cachedResultName": "primary" },
+        "start": "={{ $fromAI('startDateTime', 'Event start ISO 8601', 'string') }}",
+        "end": "={{ $fromAI('endDateTime', 'Event end ISO 8601', 'string') }}",
+        "title": "={{ $fromAI('summary', 'Event title', 'string') }}",
+        "options": {
+          "attendees": "={{ $fromAI('attendees', 'Comma-separated emails', 'string') }}",
+          "location": "={{ $fromAI('location', 'Event location', 'string') }}"
+        }
+      },
+      "id": "a0000000-0000-4000-8000-000000000043",
+      "name": "Calendar Create Event",
+      "type": "n8n-nodes-base.googleCalendarTool",
+      "typeVersion": 1.3,
+      "position": [980, 60],
+      "credentials": { "googleCalendarOAuth2Api": { "id": "gcal-cred", "name": "Google Calendar OAuth2" } }
+    },
+    {
+      "parameters": {
+        "toolDescription": "CRM contact specialist. Search, create, update, delete contacts.",
+        "text": "={{ $fromAI('task', 'The contact task: action (list/create/update/delete/search), name, email, phone, company', 'string') }}",
+        "hasOutputParser": false,
+        "needsFallback": false,
+        "options": {
+          "systemMessage": "You are the Contact Agent.\n\nCapabilities: search contacts, create/update/delete CRM records.\n\nRules:\n- Search before creating (avoid duplicates)\n- Validate email formats\n- Include source/origin",
+          "maxIterations": 5
+        }
+      },
+      "id": "a0000000-0000-4000-8000-000000000050",
+      "name": "Contact Agent",
+      "type": "@n8n/n8n-nodes-langchain.agentTool",
+      "typeVersion": 3,
+      "position": [780, 180]
+    },
+    {
+      "parameters": {
+        "model": "qwen2.5:14b",
+        "baseUrl": "http://host.docker.internal:11434",
+        "options": { "temperature": 0.1 }
+      },
+      "id": "a0000000-0000-4000-8000-000000000051",
+      "name": "Contact LLM",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [780, 340]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.CRM_URL || 'http://localhost:8080' }}/api/contacts",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [{ "name": "q", "value": "={{ $fromAI('query', 'Search query', 'string') }}" }]
+        },
+        "options": {}
+      },
+      "id": "a0000000-0000-4000-8000-000000000052",
+      "name": "CRM Search",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [980, 160]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL || 'http://localhost:8080' }}/api/contacts",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ name: $fromAI('name'), email: $fromAI('email'), phone: $fromAI('phone'), company: $fromAI('company') }) }}",
+        "options": {}
+      },
+      "id": "a0000000-0000-4000-8000-000000000053",
+      "name": "CRM Create",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [980, 300]
+    },
+    {
+      "parameters": {
+        "toolDescription": "Content creation specialist. Generate, rewrite, summarize text. Blog posts, articles, social media, emails.",
+        "text": "={{ $fromAI('task', 'The content task: action (generate/rewrite/summarize), type, topic, tone, audience, existing text', 'string') }}",
+        "hasOutputParser": false,
+        "needsFallback": false,
+        "options": {
+          "systemMessage": "You are the Content Agent.\n\nCapabilities: generate original content, rewrite for different tone/audience, summarize long text, edit/proofread.\n\nRules:\n- Match requested tone\n- Ensure factual accuracy\n- Structure with headings when appropriate\n- Include word count",
+          "maxIterations": 5
+        }
+      },
+      "id": "a0000000-0000-4000-8000-000000000060",
+      "name": "Content Agent",
+      "type": "@n8n/n8n-nodes-langchain.agentTool",
+      "typeVersion": 3,
+      "position": [780, 460]
+    },
+    {
+      "parameters": {
+        "model": "qwen2.5:14b",
+        "baseUrl": "http://host.docker.internal:11434",
+        "options": { "temperature": 0.7 }
+      },
+      "id": "a0000000-0000-4000-8000-000000000061",
+      "name": "Content LLM",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [780, 620]
+    },
+    {
+      "parameters": {
+        "toolDescription": "Web research specialist. Search the web, scrape URLs, YouTube lookup. Returns structured results with sources.",
+        "text": "={{ $fromAI('task', 'The research task: action (search/scrape/youtube), query or URL, requirements', 'string') }}",
+        "hasOutputParser": false,
+        "needsFallback": false,
+        "options": {
+          "systemMessage": "You are the Web Research Agent.\n\nCapabilities: web search, scrape URLs, YouTube search, summarize web content.\n\nRules:\n- Cite sources\n- Distinguish facts vs opinions\n- Note dates for time-sensitive info\n- Return structured results",
+          "maxIterations": 5
+        }
+      },
+      "id": "a0000000-0000-4000-8000-000000000070",
+      "name": "Web Research Agent",
+      "type": "@n8n/n8n-nodes-langchain.agentTool",
+      "typeVersion": 3,
+      "position": [780, 740]
+    },
+    {
+      "parameters": {
+        "model": "qwen2.5:14b",
+        "baseUrl": "http://host.docker.internal:11434",
+        "options": { "temperature": 0.1 }
+      },
+      "id": "a0000000-0000-4000-8000-000000000071",
+      "name": "Web LLM",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [780, 900]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $fromAI('url', 'URL to scrape', 'string') }}",
+        "options": { "response": { "response": { "responseFormat": "text" } } }
+      },
+      "id": "a0000000-0000-4000-8000-000000000072",
+      "name": "Web Scraper",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [980, 720]
+    },
+    {
+      "parameters": {
+        "toolDescription": "Google Sheets specialist. Read, append, update, delete rows in spreadsheets.",
+        "text": "={{ $fromAI('task', 'The spreadsheet task: action (read/append/update/delete), spreadsheet ID, sheet name, data', 'string') }}",
+        "hasOutputParser": false,
+        "needsFallback": false,
+        "options": {
+          "systemMessage": "You are the Data Agent.\n\nCapabilities: read/write Google Sheets, append rows, update cells, delete rows.\n\nRules:\n- Confirm target spreadsheet\n- Preserve formatting\n- Return data with headers\n- Validate before writing",
+          "maxIterations": 5
+        }
+      },
+      "id": "a0000000-0000-4000-8000-000000000080",
+      "name": "Data Agent",
+      "type": "@n8n/n8n-nodes-langchain.agentTool",
+      "typeVersion": 3,
+      "position": [780, 1020]
+    },
+    {
+      "parameters": {
+        "model": "qwen2.5:14b",
+        "baseUrl": "http://host.docker.internal:11434",
+        "options": { "temperature": 0.1 }
+      },
+      "id": "a0000000-0000-4000-8000-000000000081",
+      "name": "Data LLM",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [780, 1180]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": { "__rl": true, "value": "={{ $fromAI('spreadsheetId', 'Spreadsheet ID', 'string') }}", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "={{ $fromAI('sheetName', 'Sheet name', 'string') }}", "mode": "list" },
+        "options": {}
+      },
+      "id": "a0000000-0000-4000-8000-000000000082",
+      "name": "Sheets Read",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.5,
+      "position": [980, 1000],
+      "credentials": { "googleSheetsOAuth2Api": { "id": "gsheets-cred", "name": "Google Sheets OAuth2" } }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": { "__rl": true, "value": "={{ $fromAI('spreadsheetId', 'Spreadsheet ID', 'string') }}", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "={{ $fromAI('sheetName', 'Sheet name', 'string') }}", "mode": "list" },
+        "columns": { "mappingMode": "autoMapInputData", "value": {} },
+        "options": {}
+      },
+      "id": "a0000000-0000-4000-8000-000000000083",
+      "name": "Sheets Write",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.5,
+      "position": [980, 1140],
+      "credentials": { "googleSheetsOAuth2Api": { "id": "gsheets-cred", "name": "Google Sheets OAuth2" } }
+    },
+    {
+      "parameters": {
+        "jsCode": "const orchestratorOutput = $input.first().json.output || '';\nconst slackData = $('Parse Slack Event').first().json;\n\n// Format response for Slack\nlet responseText = orchestratorOutput.trim();\n\n// Slack has a 4000 char limit per message\nif (responseText.length > 3500) {\n  responseText = responseText.substring(0, 3500) + '\\n\\n_...truncated, full response too long for Slack._';\n}\n\n// Build Slack payload\nconst payload = {\n  channel: slackData.channelId,\n  text: responseText,\n  thread_ts: slackData.threadTs,\n  unfurl_links: false,\n  unfurl_media: false\n};\n\nreturn [{ json: payload }];"
+      },
+      "id": "a0000000-0000-4000-8000-000000000090",
+      "name": "Format Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [700, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://backend:8000/api/events/execution",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ eventType: 'agent.completed', agentName: 'orchestrator', status: 'completed', message: $('Parse Slack Event').item.json.message, userId: $('Parse Slack Event').item.json.userId, channelId: $('Parse Slack Event').item.json.channelId, timestamp: new Date().toISOString() }) }}",
+        "options": {}
+      },
+      "id": "a0000000-0000-4000-8000-000000000091",
+      "name": "Emit Dashboard Event",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [920, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://slack.com/api/chat.postMessage",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "a0000000-0000-4000-8000-000000000092",
+      "name": "Send to Slack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1140, 0],
+      "credentials": { "httpHeaderAuth": { "id": "slack-bot-token", "name": "Slack Bot Token" } }
+    }
+  ],
+  "connections": {
+    "Slack Events": {
+      "main": [
+        [
+          { "node": "Respond 200", "type": "main", "index": 0 },
+          { "node": "Is Event Callback", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Is Event Callback": {
+      "main": [
+        [{ "node": "Parse Slack Event", "type": "main", "index": 0 }],
+        []
+      ]
+    },
+    "Parse Slack Event": {
+      "main": [
+        [{ "node": "Orchestrator Agent", "type": "main", "index": 0 }]
+      ]
+    },
+    "Orchestrator Agent": {
+      "main": [
+        [{ "node": "Format Response", "type": "main", "index": 0 }]
+      ]
+    },
+    "Format Response": {
+      "main": [
+        [{ "node": "Emit Dashboard Event", "type": "main", "index": 0 }]
+      ]
+    },
+    "Emit Dashboard Event": {
+      "main": [
+        [{ "node": "Send to Slack", "type": "main", "index": 0 }]
+      ]
+    },
+    "Orchestrator LLM": {
+      "ai_languageModel": [
+        [{ "node": "Orchestrator Agent", "type": "ai_languageModel", "index": 0 }]
+      ]
+    },
+    "Shared Memory": {
+      "ai_memory": [
+        [{ "node": "Orchestrator Agent", "type": "ai_memory", "index": 0 }]
+      ]
+    },
+    "Email Agent": {
+      "ai_tool": [[{ "node": "Orchestrator Agent", "type": "ai_tool", "index": 0 }]]
+    },
+    "Calendar Agent": {
+      "ai_tool": [[{ "node": "Orchestrator Agent", "type": "ai_tool", "index": 0 }]]
+    },
+    "Contact Agent": {
+      "ai_tool": [[{ "node": "Orchestrator Agent", "type": "ai_tool", "index": 0 }]]
+    },
+    "Content Agent": {
+      "ai_tool": [[{ "node": "Orchestrator Agent", "type": "ai_tool", "index": 0 }]]
+    },
+    "Web Research Agent": {
+      "ai_tool": [[{ "node": "Orchestrator Agent", "type": "ai_tool", "index": 0 }]]
+    },
+    "Data Agent": {
+      "ai_tool": [[{ "node": "Orchestrator Agent", "type": "ai_tool", "index": 0 }]]
+    },
+    "Email LLM": {
+      "ai_languageModel": [[{ "node": "Email Agent", "type": "ai_languageModel", "index": 0 }]]
+    },
+    "Gmail Search": {
+      "ai_tool": [[{ "node": "Email Agent", "type": "ai_tool", "index": 0 }]]
+    },
+    "Gmail Send": {
+      "ai_tool": [[{ "node": "Email Agent", "type": "ai_tool", "index": 0 }]]
+    },
+    "Calendar LLM": {
+      "ai_languageModel": [[{ "node": "Calendar Agent", "type": "ai_languageModel", "index": 0 }]]
+    },
+    "Calendar Get Events": {
+      "ai_tool": [[{ "node": "Calendar Agent", "type": "ai_tool", "index": 0 }]]
+    },
+    "Calendar Create Event": {
+      "ai_tool": [[{ "node": "Calendar Agent", "type": "ai_tool", "index": 0 }]]
+    },
+    "Contact LLM": {
+      "ai_languageModel": [[{ "node": "Contact Agent", "type": "ai_languageModel", "index": 0 }]]
+    },
+    "CRM Search": {
+      "ai_tool": [[{ "node": "Contact Agent", "type": "ai_tool", "index": 0 }]]
+    },
+    "CRM Create": {
+      "ai_tool": [[{ "node": "Contact Agent", "type": "ai_tool", "index": 0 }]]
+    },
+    "Content LLM": {
+      "ai_languageModel": [[{ "node": "Content Agent", "type": "ai_languageModel", "index": 0 }]]
+    },
+    "Web LLM": {
+      "ai_languageModel": [[{ "node": "Web Research Agent", "type": "ai_languageModel", "index": 0 }]]
+    },
+    "Web Scraper": {
+      "ai_tool": [[{ "node": "Web Research Agent", "type": "ai_tool", "index": 0 }]]
+    },
+    "Data LLM": {
+      "ai_languageModel": [[{ "node": "Data Agent", "type": "ai_languageModel", "index": 0 }]]
+    },
+    "Sheets Read": {
+      "ai_tool": [[{ "node": "Data Agent", "type": "ai_tool", "index": 0 }]]
+    },
+    "Sheets Write": {
+      "ai_tool": [[{ "node": "Data Agent", "type": "ai_tool", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "staticData": null,
+  "tags": [
+    { "name": "enterprise" },
+    { "name": "slack" },
+    { "name": "multi-agent" }
+  ]
+}

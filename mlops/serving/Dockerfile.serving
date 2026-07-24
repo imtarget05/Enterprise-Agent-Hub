@@ -1,0 +1,78 @@
+FROM nvidia/cuda:12.4.0-devel-ubuntu22.04
+
+LABEL maintainer="Enterprise Agent Hub Team"
+LABEL description="vLLM serving image for Qwen2.5-7B-Instruct with LoRA support"
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV PYTHONUNBUFFERED=1
+ENV CUDA_HOME=/usr/local/cuda
+ENV PATH=${CUDA_HOME}/bin:${PATH}
+ENV LD_LIBRARY_PATH=${CUDA_HOME}/lib64:${LD_LIBRARY_PATH}
+
+RUN apt-get update && apt-get install -y \
+    python3 \
+    python3-pip \
+    python3-dev \
+    git \
+    wget \
+    curl \
+    ninja-build \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN ln -sf /usr/bin/python3 /usr/bin/python
+
+RUN pip install --no-cache-dir --upgrade pip setuptools wheel
+
+RUN pip install --no-cache-dir torch==2.4.0 --index-url https://download.pytorch.org/whl/cu124
+
+RUN pip install --no-cache-dir \
+    vllm==0.6.3 \
+    transformers>=4.44.0 \
+    accelerate>=0.33.0 \
+    peft>=0.12.0 \
+    bitsandbytes>=0.43.0 \
+    scipy \
+    ninja \
+    sentencepiece \
+    einops \
+    xformers \
+    flash-attn --no-build-isolation
+
+RUN pip install --no-cache-dir mlflow>=2.15.0
+
+WORKDIR /app
+
+COPY serve_vllm.sh /app/serve_vllm.sh
+RUN chmod +x /app/serve_vllm.sh
+
+ENV MODEL_NAME=Qwen/Qwen2.5-7B-Instruct
+ENV PORT=8000
+ENV HOST=0.0.0.0
+ENV MAX_MODEL_LEN=2048
+ENV GPU_MEMORY_UTIL=0.90
+ENV DTYPE=bfloat16
+ENV TENSOR_PARALLEL_SIZE=1
+ENV SERVED_MODEL_NAME=enterprise-agent-hub-qwen
+ENV ENABLE_LORA=true
+ENV MAX_LORA_RANK=16
+ENV LORA_ADAPTER_PATH=/app/checkpoints/qwen2.5-7b-instruct-lora/final
+
+RUN mkdir -p /app/checkpoints /app/logs /root/.cache/huggingface
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD curl -f http://localhost:8000/health || exit 1
+
+ENTRYPOINT ["python", "-m", "vllm.entrypoints.openai.api_server", \
+    "--model", "Qwen/Qwen2.5-7B-Instruct", \
+    "--host", "0.0.0.0", \
+    "--port", "8000", \
+    "--max-model-len", "2048", \
+    "--gpu-memory-utilization", "0.90", \
+    "--dtype", "bfloat16", \
+    "--tensor-parallel-size", "1", \
+    "--trust-remote-code", \
+    "--served-model-name", "enterprise-agent-hub-qwen", \
+    "--enable-lora", \
+    "--max-lora-rank", "16"]
