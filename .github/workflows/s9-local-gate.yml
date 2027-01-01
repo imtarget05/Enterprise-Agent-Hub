@@ -1,0 +1,23 @@
+name: S9 local webhook gate
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mocked-webhook:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test exported workflow and local HTTP replay flow
+        run: node --test tests/workflow_scope.test.js
+      - name: Validate workflow JSON
+        run: python -m json.tool n8n/clean-workflows/enterprise_agent.json
