@@ -35,8 +35,10 @@ $ node --test tests/workflow_scope.test.js
 ℹ fail 0
 ```
 
-The workflow JSON also passed `python3 -m json.tool n8n/clean-workflows/enterprise_agent.json`. The deterministic tests execute the exported HMAC/replay Code node and cover bad signature, stale timestamp, first delivery, and replay.
+A local HTTP smoke starts the exported verifier behind a loopback server, sends a bad signature, an accepted signed event, and a replay, then restarts the server with the same state file. The restart replay is rejected, proving dedupe is retained across process restart in this local smoke.
+
+The workflow JSON also passed `python3 -m json.tool n8n/clean-workflows/enterprise_agent.json`. The deterministic tests execute the exported HMAC/replay Code node and cover bad signature, stale timestamp, first delivery, replay, and restart persistence.
 
 ## Limits
 
-No n8n instance, Slack API, or business-system credentials were used. HMAC and replay tests are deterministic local tests, not a live Slack delivery. Static-state dedupe is workflow-instance memory and is not a durable cross-worker ledger; restart or replica rollover can replay an event. Use a shared durable event-ID store before enabling writes across replicas.
+No n8n instance, Slack API, or business-system credentials were used. HMAC and replay tests are deterministic local tests, not a live Slack delivery. The local HTTP smoke proves file-backed state retention only in the test harness; the exported n8n workflow still uses workflow static state, which is not a durable cross-worker ledger. Use a shared durable event-ID store before enabling writes across replicas.
