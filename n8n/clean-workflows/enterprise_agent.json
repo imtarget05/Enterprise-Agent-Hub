@@ -64,7 +64,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const body = $input.first().json.body;\nconst event = body.event || {};\n\nif (event.bot_id || event.subtype === 'bot_message') return [];\n\nlet text = (event.text || '').trim();\nconst userId = event.user || '';\nconst channelId = event.channel || '';\nconst threadTs = event.thread_ts || event.ts || '';\nconst teamId = body.team || '';\n\n// Strip bot mention\nif (event.type === 'app_mention') {\n  text = text.replace(/<@[A-Z0-9]+>/g, '').trim();\n}\nif (!text) return [];\n\nreturn [{ json: { message: text, userId, channelId, threadTs, teamId, timestamp: new Date().toISOString() } }];"
+        "jsCode": "const body = $input.first().json.body || {};\nconst event = body.event || {};\n\nif (event.bot_id || event.subtype === 'bot_message') return [];\n\nlet text = typeof event.text === 'string' ? event.text.trim() : '';\nconst userId = typeof event.user === 'string' ? event.user : '';\nconst channelId = typeof event.channel === 'string' ? event.channel : '';\nconst eventTs = typeof event.ts === 'string' ? event.ts : '';\nconst threadTs = typeof event.thread_ts === 'string' && event.thread_ts ? event.thread_ts : eventTs;\nconst rawTeamId = body.team_id || body.team?.id || body.team || event.team_id || '';\nconst teamId = typeof rawTeamId === 'string' ? rawTeamId : '';\n\n// Strip bot mention\nif (event.type === 'app_mention') {\n  text = text.replace(/<@[A-Z0-9]+>/g, '').trim();\n}\nif (!text || !userId || !channelId || !threadTs || !teamId) return [];\n\nreturn [{ json: { message: text, userId, channelId, threadTs, teamId, timestamp: new Date().toISOString() } }];"
       },
       "id": "a0000000-0000-4000-8000-000000000013",
       "name": "Parse Slack Event",
@@ -104,7 +104,7 @@
     },
     {
       "parameters": {
-        "sessionKey": "={{ $('Parse Slack Event').item.json.userId }}",
+        "sessionKey": "={{ [$('Parse Slack Event').item.json.teamId, $('Parse Slack Event').item.json.channelId, $('Parse Slack Event').item.json.threadTs, $('Parse Slack Event').item.json.userId].join(':') }}",
         "contextWindowLength": 20
       },
       "id": "a0000000-0000-4000-8000-000000000022",
