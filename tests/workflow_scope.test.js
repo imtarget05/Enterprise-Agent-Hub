@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
@@ -17,6 +18,9 @@ const parseSlackEvent = workflow.nodes.find(
 const sessionKeyExpression = workflow.nodes.find(
   (node) => node.name === "Shared Memory",
 ).parameters.sessionKey;
+const verifySlackRequest = workflow.nodes.find(
+  (node) => node.name === "Verify Slack Request",
+).parameters.jsCode;
 
 function parseEvent(body) {
   return new Function("$input", parseSlackEvent)({
@@ -31,6 +35,70 @@ function sessionKey(event) {
     item: { json: event },
   }));
 }
+
+function signedSlackInput({ rawBody, timestamp, eventId = "Ev1", secret = "signing-secret" }) {
+  const signature =
+    "v0=" +
+    crypto
+      .createHmac("sha256", secret)
+      .update(`v0:${timestamp}:${rawBody}`)
+      .digest("hex");
+  return {
+    headers: {
+      "x-slack-request-timestamp": String(timestamp),
+      "x-slack-signature": signature,
+    },
+    rawBody,
+    body: { type: "event_callback", event_id: eventId },
+  };
+}
+
+function verifyRequest(input, staticData, nowSeconds = 1_700_000_000) {
+  const FakeDate = class extends Date {
+    static now() {
+      return nowSeconds * 1000;
+    }
+  };
+  return new Function(
+    "require",
+    "$input",
+    "$getWorkflowStaticData",
+    "$env",
+    "Date",
+    verifySlackRequest,
+  )(
+    require,
+    { first: () => ({ json: input }) },
+    () => staticData,
+    { SLACK_SIGNING_SECRET: "signing-secret" },
+    FakeDate,
+  );
+}
+
+test("Slack webhook rejects invalid HMAC and stale timestamp", () => {
+  const rawBody = '{"type":"event_callback","event_id":"Ev1"}';
+  const valid = signedSlackInput({ rawBody, timestamp: 1_700_000_000 });
+  const badSignature = {
+    ...valid,
+    headers: { ...valid.headers, "x-slack-signature": "v0=bad" },
+  };
+  assert.deepEqual(verifyRequest(badSignature, {}), []);
+  assert.deepEqual(
+    verifyRequest(
+      signedSlackInput({ rawBody, timestamp: 1_700_000_000 - 301 }),
+      {},
+    ),
+    [],
+  );
+});
+
+test("Slack webhook accepts signed event once and rejects deterministic replay", () => {
+  const rawBody = '{"type":"event_callback","event_id":"Ev1"}';
+  const input = signedSlackInput({ rawBody, timestamp: 1_700_000_000 });
+  const staticData = {};
+  assert.equal(verifyRequest(input, staticData).length, 1);
+  assert.deepEqual(verifyRequest(input, staticData), []);
+});
 
 test("Slack events without an origin scope are discarded", () => {
   const output = parseEvent({

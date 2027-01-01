@@ -19,7 +19,7 @@
         "httpMethod": "POST",
         "path": "slack-events",
         "responseMode": "responseNode",
-        "options": {}
+        "options": { "rawBody": true }
       },
       "id": "a0000000-0000-4000-8000-000000000010",
       "name": "Slack Events",
@@ -27,6 +27,16 @@
       "typeVersion": 2,
       "position": [-300, 0],
       "webhookId": "slack-events"
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst input = $input.first().json;\nconst headers = input.headers || {};\nconst body = input.body || {};\nconst rawBody = typeof input.rawBody === 'string' ? input.rawBody : JSON.stringify(body);\nconst signingSecret = ($env.SLACK_SIGNING_SECRET || '').trim();\nconst timestamp = String(headers['x-slack-request-timestamp'] || '');\nconst signature = String(headers['x-slack-signature'] || '');\n\nif (!signingSecret || !timestamp || !signature) return [];\nconst timestampSeconds = Number(timestamp);\nif (!Number.isFinite(timestampSeconds) || Math.abs(Date.now() / 1000 - timestampSeconds) > 300) return [];\n\nconst base = 'v0:' + timestamp + ':' + rawBody;\nconst expected = 'v0=' + crypto.createHmac('sha256', signingSecret).update(base).digest('hex');\nif (expected.length !== signature.length || !crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(signature))) return [];\n\nconst event = body.event || {};\nconst eventId = String(body.event_id || event.event_id || event.ts || '');\nif (!eventId) return [];\nconst state = $getWorkflowStaticData('global');\nstate.slackEventReplay = state.slackEventReplay || {};\nconst cutoff = Math.floor(Date.now() / 1000) - 600;\nfor (const [key, seenAt] of Object.entries(state.slackEventReplay)) {\n  if (Number(seenAt) < cutoff) delete state.slackEventReplay[key];\n}\nif (state.slackEventReplay[eventId]) return [];\nstate.slackEventReplay[eventId] = Math.floor(Date.now() / 1000);\nreturn [{ json: input }];"
+      },
+      "id": "a0000000-0000-4000-8000-000000000014",
+      "name": "Verify Slack Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-100, 80]
     },
     {
       "parameters": {
@@ -474,8 +484,13 @@
       "main": [
         [
           { "node": "Respond 200", "type": "main", "index": 0 },
-          { "node": "Is Event Callback", "type": "main", "index": 0 }
+          { "node": "Verify Slack Request", "type": "main", "index": 0 }
         ]
+      ]
+    },
+    "Verify Slack Request": {
+      "main": [
+        [{ "node": "Is Event Callback", "type": "main", "index": 0 }]
       ]
     },
     "Is Event Callback": {

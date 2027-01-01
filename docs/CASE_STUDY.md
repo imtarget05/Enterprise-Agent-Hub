@@ -13,6 +13,8 @@ Slack event → require team + channel + thread + user → orchestrator
 
 The event parser now rejects empty messages or missing origin identifiers. It preserves the team, channel, thread, and user in its output. Shared memory uses all four identifiers as its session key, keeping context inside that origin scope while preserving continuity within one thread.
 
+The webhook now requires Slack's `v0` HMAC signature and a request timestamp within five minutes. A signed event ID is recorded in workflow static state for at least ten minutes, and replayed event IDs are dropped before routing.
+
 This is a narrow workflow configuration change, not a new department authorization system. The workflow still relies on model instructions for ambiguity handling; it does not enforce a calibrated confidence threshold or a server-side department permission map.
 
 ## Evidence
@@ -33,8 +35,8 @@ $ node --test tests/workflow_scope.test.js
 ℹ fail 0
 ```
 
-The workflow JSON also passed `python3 -m json.tool n8n/clean-workflows/enterprise_agent.json`.
+The workflow JSON also passed `python3 -m json.tool n8n/clean-workflows/enterprise_agent.json`. The deterministic tests execute the exported HMAC/replay Code node and cover bad signature, stale timestamp, first delivery, and replay.
 
 ## Limits
 
-No n8n instance, Slack API, or business-system credentials were used. The generic webhook workflow does not verify Slack's HMAC signature or persistently deduplicate event IDs, so a forged but well-shaped payload and duplicate side effects are not prevented by this change. Configure a verified signature-validation boundary and durable event idempotency before accepting untrusted webhook traffic or enabling writes.
+No n8n instance, Slack API, or business-system credentials were used. HMAC and replay tests are deterministic local tests, not a live Slack delivery. Static-state dedupe is workflow-instance memory and is not a durable cross-worker ledger; restart or replica rollover can replay an event. Use a shared durable event-ID store before enabling writes across replicas.
