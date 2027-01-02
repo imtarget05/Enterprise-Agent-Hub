@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from passlib.context import CryptContext
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,10 +28,9 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 class RegisterRequest(BaseModel):
     username: str
-    email: EmailStr
+    email: str
     password: str
     full_name: Optional[str] = None
-    role: str = "viewer"
 
 
 class LoginRequest(BaseModel):
@@ -111,7 +110,7 @@ async def register(req: RegisterRequest, session: AsyncSession = Depends(get_ses
         email=req.email,
         hashed_password=pwd_context.hash(req.password),
         full_name=req.full_name,
-        role=req.role,
+        role="viewer",
     )
     session.add(user)
     await session.flush()
