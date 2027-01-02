@@ -135,12 +135,12 @@ test("local HTTP smoke verifies invalid, valid, replay, and restart persistence"
     await new Promise((resolve) => child.once("exit", resolve));
   }
 
-  async function post(port, rawBody, signature) {
+  async function post(port, rawBody, signature, requestTimestamp = timestamp) {
     return fetch(`http://127.0.0.1:${port}/slack-events`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        "x-slack-request-timestamp": String(timestamp),
+        "x-slack-request-timestamp": String(requestTimestamp),
         "x-slack-signature": signature,
       },
       body: rawBody,
@@ -167,6 +167,38 @@ test("local HTTP smoke verifies invalid, valid, replay, and restart persistence"
   const restarted = await startServer();
   context.after(() => stopServer(restarted.child).catch(() => {}));
   assert.equal((await post(restarted.port, rawBody, signature)).status, 400);
+  const replayTimestamp = timestamp + 1;
+  const replayBody = rawBody.replace('"text":"hello"', '"text":"changed"');
+  const replaySignature =
+    "v0=" +
+    crypto
+      .createHmac("sha256", "smoke-secret")
+      .update(`v0:${replayTimestamp}:${replayBody}`)
+      .digest("hex");
+  assert.equal(
+    (await post(restarted.port, replayBody, replaySignature, replayTimestamp)).status,
+    400,
+  );
+  const crossTeamTimestamp = timestamp + 2;
+  const crossTeamBody = rawBody.replace(
+    '"event_callback"',
+    '"event_callback","team_id":"T2"',
+  );
+  const crossTeamSignature =
+    "v0=" +
+    crypto
+      .createHmac("sha256", "smoke-secret")
+      .update(`v0:${crossTeamTimestamp}:${crossTeamBody}`)
+      .digest("hex");
+  assert.equal(
+    (await post(
+      restarted.port,
+      crossTeamBody,
+      crossTeamSignature,
+      crossTeamTimestamp,
+    )).status,
+    400,
+  );
   await stopServer(restarted.child);
   context.after(() => {});
 });
