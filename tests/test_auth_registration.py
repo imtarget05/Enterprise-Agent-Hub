@@ -3,6 +3,9 @@ import asyncio
 import sys
 from pathlib import Path
 
+import pytest
+from pydantic import ValidationError
+
 
 def test_public_registration_cannot_assign_privileged_role():
     auth_path = (
@@ -67,3 +70,16 @@ def test_public_registration_ignores_requested_admin_role(monkeypatch):
 
     assert result["id"]
     assert session.user.role == "viewer"
+
+
+def test_public_registration_still_rejects_malformed_email():
+    backend = Path(__file__).resolve().parents[1] / "backend"
+    sys.path.insert(0, str(backend))
+    from app.routers import auth
+
+    with pytest.raises(ValidationError):
+        auth.RegisterRequest(
+            username="synthetic",
+            email="not-an-email",
+            password="synthetic-password",
+        )
